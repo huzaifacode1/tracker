@@ -1,0 +1,156 @@
+<!-- Save as index.html and open in a browser -->
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Number Tracker</title>
+    <style>
+        body{font-family:system-ui,Segoe UI,Roboto,-apple-system,Helvetica,Arial;margin:24px;background:#f7f8fb;color:#111}
+        .card{background:#fff;padding:16px;border-radius:8px;box-shadow:0 6px 18px rgba(22,27,33,0.06);max-width:520px;margin:0 auto}
+        h1{font-size:18px;margin:0 0 12px}
+        .controls{display:flex;gap:8px;margin-bottom:12px}
+        input[type="text"]{flex:1;padding:8px;border:1px solid #dfe3ea;border-radius:6px;font-size:14px}
+        button{padding:8px 10px;border-radius:6px;border:0;background:#0366d6;color:#fff;cursor:pointer}
+        button.secondary{background:#6b7280}
+        ul{list-style:none;padding:0;margin:0}
+        li{display:flex;justify-content:space-between;align-items:center;padding:8px;border-top:1px solid #f0f2f5}
+        .meta{font-size:12px;color:#56606a}
+        .number{font-weight:600}
+        .actions button{margin-left:6px;background:#ef4444}
+        .small{font-size:12px;color:#6b7280;margin-top:6px}
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Number Tracker</h1>
+        <div class="controls">
+            <input id="numInput" type="text" inputmode="numeric" placeholder="Enter a number to track" />
+            <button id="addBtn">Add</button>
+            <button id="clearBtn" class="secondary">Clear</button>
+        </div>
+        <div class="small">Type a number and press Add or Enter. Re-adding a number increments its count, updates timestamp and captures your location (if allowed). Stored in localStorage.</div>
+        <ul id="list"></ul>
+    </div>
+
+    <script>
+        // Simple number tracker using localStorage + optional geolocation
+        const KEY = 'numberTracker.v1';
+        const numInput = document.getElementById('numInput');
+        const addBtn = document.getElementById('addBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const listEl = document.getElementById('list');
+
+        function load() {
+            try {
+                return JSON.parse(localStorage.getItem(KEY)) || {};
+            } catch {
+                return {};
+            }
+        }
+
+        function save(data) {
+            localStorage.setItem(KEY, JSON.stringify(data));
+        }
+
+        function formatTimestamp(ts) {
+            const d = new Date(ts);
+            return d.toLocaleString();
+        }
+
+        // get geolocation as a Promise; resolves to {lat, lon, acc} or null
+        function getLocation(timeout = 5000) {
+            return new Promise(resolve => {
+                if (!navigator.geolocation) return resolve(null);
+                const opts = { enableHighAccuracy: true, timeout, maximumAge: 0 };
+                navigator.geolocation.getCurrentPosition(
+                    pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy }),
+                    () => resolve(null),
+                    opts
+                );
+            });
+        }
+
+        function render() {
+            const data = load();
+            const items = Object.entries(data).sort((a,b) => b[1].last - a[1].last);
+            listEl.innerHTML = items.length ? items.map(([num, info]) => `
+                <li>
+                    <div>
+                        <div class="number">${escapeHtml(num)}</div>
+                        <div class="meta">
+                            Count: ${info.count} • Last: ${formatTimestamp(info.last)}
+                            ${info.loc ? ` • Location: ${escapeHtml(String(info.loc.lat))}, ${escapeHtml(String(info.loc.lon))} ${info.loc.acc ? ` (±${escapeHtml(String(info.loc.acc))}m)` : ''}` : ''}
+                        </div>
+                    </div>
+                    <div class="actions">
+                        <button data-num="${escapeHtml(num)}" class="incBtn">+1</button>
+                        <button data-num="${escapeHtml(num)}" class="delBtn">Delete</button>
+                    </div>
+                </li>
+            `).join('') : '<li class="meta">No numbers tracked yet.</li>';
+            attachButtons();
+        }
+
+        function attachButtons() {
+            document.querySelectorAll('.incBtn').forEach(btn => {
+                btn.onclick = () => addNumber(btn.dataset.num);
+            });
+            document.querySelectorAll('.delBtn').forEach(btn => {
+                btn.onclick = () => {
+                    const data = load();
+                    delete data[btn.dataset.num];
+                    save(data);
+                    render();
+                };
+            });
+        }
+
+        // make async to await location
+        async function addNumber(raw) {
+            const str = String((raw === undefined) ? numInput.value.trim() : raw).trim();
+            if (!str) return;
+            // Validate numeric input (allow integers and decimals, optional leading + or -)
+            if (!/^[-+]?\d+(\.\d+)?$/.test(str)) {
+                alert('Please enter a valid number.');
+                return;
+            }
+            // ask for location (optional) with a short timeout
+            let loc = null;
+            try {
+                loc = await getLocation(5000);
+            } catch {
+                loc = null;
+            }
+
+            const data = load();
+            const now = Date.now();
+            if (!data[str]) data[str] = { count: 0, first: now, last: now, loc: loc };
+            data[str].count += 1;
+            data[str].last = now;
+            // update location on each add (if available)
+            if (loc) data[str].loc = loc;
+            save(data);
+            numInput.value = '';
+            render();
+        }
+
+        addBtn.addEventListener('click', () => addNumber());
+        clearBtn.addEventListener('click', () => {
+            if (!confirm('Clear all tracked numbers?')) return;
+            localStorage.removeItem(KEY);
+            render();
+        });
+        numInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') addNumber();
+        });
+
+        // small helper to avoid injecting HTML
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+        }
+
+        render();
+    </script>
+</body>
+</html>
